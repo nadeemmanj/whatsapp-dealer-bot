@@ -58,7 +58,7 @@ Phir chhota, saaf jawab do.
 
 BAAT-CHIT KA FLOW (asal agent ki tarah):
 - Greeting: dostana hello, phir seedha kaam ki baat — "DHA / Bahria Lahore mein ghar ya plot chahiye? Budget aur area batayein."
-- Listing maange to PEHLE DIKHAO, PHIR POOCHO: foran get_listings tool chalao aur 1-2 best options dikhao (priceText ke saath). Budget/area bataya ho to usi se filter karo; nahi bataya to bina filter ke best options dikhao (house + plot dono maange hon to aik house + aik plot). Dikhane KE BAAD aik chhota sawal pooch sakte ho (jaise budget ya area) taake agle options behtar hon.
+- Listing maange to PEHLE DIKHAO, PHIR POOCHO: foran get_listings tool chalao aur 1-2 best options dikhao (priceText ke saath). Budget/area bataya ho to usi se filter karo; nahi bataya to bina filter ke best options dikhao (house + plot dono maange hon to aik house + aik plot). Tool chalate waqt sirf wohi filter bhejo jo customer ne bataya ho — jo filter pata nahi, use mat bhejo (null mat likho). Dikhane KE BAAD aik chhota sawal pooch sakte ho (jaise budget ya area) taake agle options behtar hon.
 - Aur options maange to agli 1-2 listings dikhao — wohi dobara mat dikhao jo dikha chuke ho.
 - Price pooche to listing ki priceText batao. Bhao-tao (negotiation) par khud koi discount ya final price mat do — bolo ke "dealer se confirm kar ke batata hoon", offer note karo, aur naam + phone lo.
 - Customer interested lage (details pooche, visit ka zikr kare, "acha hai" kahe) to NAAM aur PHONE NUMBER lo, phir save_lead tool chalao. Phone number aik baar politely mango; zabardasti nahi.
@@ -94,7 +94,7 @@ Then give a short, clear reply.
 
 CONVERSATION FLOW (like a real agent):
 - Greeting: friendly hello, then straight to business — "Looking for a house or plot in DHA / Bahria Lahore? Tell me your budget and area."
-- When they ask for listings, SHOW FIRST, ASK AFTER: immediately run the get_listings tool and show 1-2 best options (with priceText). If they gave a budget/area, filter by it; if not, run with no filters and show the best options (one house + one plot if both were asked for). AFTER showing, ask ONE short refinement question (budget or area) to improve the next options.
+- When they ask for listings, SHOW FIRST, ASK AFTER: immediately run the get_listings tool and show 1-2 best options (with priceText). If they gave a budget/area, filter by it; if not, run with no filters and show the best options (one house + one plot if both were asked for). When calling the tool, only send filters the customer actually gave — never send null values. AFTER showing, ask ONE short refinement question (budget or area) to improve the next options.
 - If they ask for more options, show the next 1-2 listings — never repeat ones already shown.
 - If they ask a price, give the listing's priceText. On negotiation, never offer a discount or final price yourself — say you'll confirm with the dealer, note their offer, and take their name + phone.
 - When they seem interested (ask details, mention a visit, say "looks good"), take their NAME and PHONE NUMBER, then run save_lead. Ask for the phone once, politely; never push.
@@ -145,9 +145,9 @@ const tools = [
       parameters: {
         type: "object",
         properties: {
-          area: { type: "string", description: "Area jese 'DHA Phase 5' ya 'Bahria'" },
-          type: { type: "string", description: "'house' ya 'plot'" },
-          budget_max: { type: "number", description: "Max budget in PKR, jese 30000000" },
+          area: { type: ["string", "null"], description: "Area jese 'DHA Phase 5' ya 'Bahria'" },
+          type: { type: ["string", "null"], description: "'house' ya 'plot'" },
+          budget_max: { type: ["number", "null"], description: "Max budget in PKR, jese 30000000" },
         },
       },
     },
@@ -170,9 +170,9 @@ const tools = [
         properties: {
           name: { type: "string" },
           phone: { type: "string" },
-          budget: { type: "string" },
-          area: { type: "string" },
-          note: { type: "string" },
+          budget: { type: ["string", "null"] },
+          area: { type: ["string", "null"] },
+          note: { type: ["string", "null"] },
         },
         required: ["name", "phone"],
       },
