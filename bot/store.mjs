@@ -27,6 +27,46 @@ const bookingSchema = new mongoose.Schema({
 const Lead = mongoose.models.Lead || mongoose.model("Lead", leadSchema);
 const Booking = mongoose.models.Booking || mongoose.model("Booking", bookingSchema);
 
+// --- Off-topic counter: aik sender kitni dafa bahar ki baat kar chuka ---
+// (MongoDB ho to wahan, warna memory — taake Vercel restart par bhi count na bhoole.)
+const senderSchema = new mongoose.Schema({
+  phone: { type: String, unique: true },
+  offTopic: { type: Number, default: 0 },
+  updatedAt: { type: Date, default: Date.now },
+});
+const SenderState = mongoose.models.SenderState || mongoose.model("SenderState", senderSchema);
+const offTopicMemory = new Map();
+
+export async function getOffTopicCount(phone) {
+  if (await getMongo()) {
+    try {
+      const row = await SenderState.findOne({ phone }).lean();
+      return row?.offTopic || 0;
+    } catch (e) { console.log("[store] offtopic read fail:", e.message); }
+  }
+  return offTopicMemory.get(phone) || 0;
+}
+
+export async function bumpOffTopic(phone) {
+  const n = (await getOffTopicCount(phone)) + 1;
+  if (await getMongo()) {
+    try {
+      await SenderState.updateOne({ phone }, { $set: { offTopic: n, updatedAt: new Date() } }, { upsert: true });
+    } catch (e) { console.log("[store] offtopic save fail:", e.message); }
+  }
+  offTopicMemory.set(phone, n);
+  return n;
+}
+
+export async function resetOffTopic(phone) {
+  if (await getMongo()) {
+    try {
+      await SenderState.updateOne({ phone }, { $set: { offTopic: 0, updatedAt: new Date() } }, { upsert: true });
+    } catch (e) { console.log("[store] offtopic reset fail:", e.message); }
+  }
+  offTopicMemory.set(phone, 0);
+}
+
 async function getMongo() {
   if (mongoState === "on") return true;
   if (mongoState === "failed") return false;

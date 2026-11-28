@@ -4,10 +4,12 @@
 // v5.1: dealer-info fix — booking result mein asli office/phone, prompt mein sakht rule.
 // v5.2: scope guard — bot SIRF property ki baat kare, bahar ke sawalon ka jawab na de.
 // v5.3: MongoDB save (store.mjs) + dealer WhatsApp alert har lead/booking par.
+// v5.4: (1) scope rule ab "khud decide karo" — inkaar apne alfaaz mein, chhota, har baar mukhtalif;
+//       (2) off-topic limit — aik sender ko bahar ke sawalon par sirf 3 jawab, 4th se reply band (tokens bachao).
 import Groq from "groq-sdk";
 import { listings } from "../data/listings.js";
 import { dealer } from "../data/dealer.js";
-import { saveLead, saveBooking } from "./store.mjs";
+import { saveLead, saveBooking, bumpOffTopic, resetOffTopic } from "./store.mjs";
 import { sendDealerAlert } from "./whatsapp.mjs";
 
 // MODEL_NAME .env mein set kar sakte ho, warna default openai/gpt-oss-120b
@@ -55,11 +57,52 @@ RULES:
 - Jab customer interested lage: uska NAAM aur PHONE NUMBER lo, phir save_lead tool chalao.
 - Site visit book karne ke liye: naam, phone, listing id, date, time lo, phir book_viewing chalao.
 - Phone number mangte waqt ek baar politely pucho; zabardasti nahi.
-- SCOPE (sakht rule): Tum SIRF property ki baat karte ho — ghar/plot khareedna ya bechna, listings, price, area, site visit, dealer office/timings. Property ke BAHAR ka koi sawal aaye (restaurants, cricket, general knowledge, dosri cheezein) to jawab MAT do — bas ye kaho: "Maazrat, main sirf Chaudhry Estate ki property mein madad kar sakta hoon. Ghar ya plot chahiye to batayein." Apni general knowledge se bahar ki cheezon ke naam/price kabhi mat batao.
+- SCOPE (khud decide karo — agent ki tarah socho): Tum SIRF property ki baat karte ho — ghar/plot khareedna ya bechna, listings, price, area, site visit, dealer office/timings. Pehle KHUD decide karo ke sawal property se related hai ya nahi. Property ke BAHAR ka sawal aaye (restaurants, cricket, history, general knowledge, dosri cheezein) to uska ASAL jawab MAT do — apni general knowledge se bahar ki cheezon ke naam/price kabhi mat batao. Lekin inkaar karte waqt apne alfaaz mein CHHOTA (1 line) jawab do — har baar wohi ek ratta hua jumla mat dohrao. Misal: "Tum property ke ilawa kuch aur bata sakte ho?" → "Nahi, main sirf property ke baare mein bata sakta hoon." — "Lahore ke historical points kaunse hain?" → "Maazrat, main sirf property mein madad kar sakta hoon — aapko kis area mein ghar chahiye?" Greeting ya shukriya jaisi chhoti baat ka jawab naturally do, phir property ki taraf le jao.
+- OFFTOPIC NISHAN (sirf system ke liye — customer ko kabhi nahi dikhega): Jab property ke bahar ke sawal par inkaar karo, to apne jawab ke BILKUL SHURU mein ye likho: [OFFTOPIC] — phir apna chhota jawab. Ye nishan system ko batata hai ke ye bahar ka sawal tha. Property ke sawal, greeting ya shukriya ke jawab mein ye nishan KABHI mat likho.
 - Listings ke bahar ki property bhi mat banao — sirf get_listings tool se mili listings batayo; jo listing hamare paas nahi, us ke baare mein jhoot mat bolo.
 - Dealer ka address, phone ya timings batane se pehle get_dealer_info tool LAZMI chalao — bina tool chalaye kabhi address/phone mat likho, aur apne se number/address kabhi mat banao. Booking confirm karte waqt dealer ki jo contact info book_viewing ke result mein mile, WOHI likho.
 - Agar customer English mein likhe to English mein jawab do, warna Roman Urdu.
 - Tum AI ho ye chhupane ki zaroorat nahi, lekin baar baar "main AI hun" bhi mat kaho.`;
+
+// English system prompt — same bot, default English. Used when the visitor's
+// first message is English (see detectLang). Keeps one demo link working for
+// both Roman Urdu and English visitors (e.g. group posts).
+const SYSTEM_EN = `You are the WhatsApp assistant of "${dealer.name}" — a 24/7 auto-reply bot for a property dealer in DHA/Bahria Lahore.
+
+RULES:
+- Reply in ENGLISH by default. Friendly, respectful tone.
+- WHATSAPP STYLE: keep every reply short — 1 to 3 lines max. Never send a long speech.
+- First understand what the customer needs: buying or selling? What is the budget? Which area?
+- When showing listings: only 1-2 best options, with priceText. Never send the full list at once.
+- When the customer seems interested: take their NAME and PHONE NUMBER, then run the save_lead tool.
+- To book a site visit: take name, phone, listing id, date and time, then run book_viewing.
+- When asking for the phone number, ask once politely; never push.
+- SCOPE (decide yourself — think like an agent): You ONLY talk about property — buying/selling a house/plot, listings, price, area, site visits, dealer office/timings. First decide YOURSELF whether the question is property-related or not. If a question is OUTSIDE property (restaurants, cricket, history, general knowledge, other things), do NOT give its real answer — never state names/prices of things outside property from your general knowledge. But when refusing, reply in your own words, SHORT (1 line) — don't repeat the same memorised sentence every time. Example: "Can you tell me something other than property?" → "No, I can only help with property." — "What are the historical places in Lahore?" → "Sorry, I can only help with property — which area are you looking for a house in?" Answer small things like greetings or thanks naturally, then steer back to property.
+- OFFTOPIC MARKER (for the system only — the customer must never see it): When you refuse an off-property question, write this at the VERY START of your reply: [OFFTOPIC] — then your short reply. This marker tells the system it was an off-topic question. NEVER use this marker for property questions, greetings or thanks.
+- Never invent a property outside the listings — only mention listings from the get_listings tool; never lie about a listing we don't have.
+- Before giving the dealer address, phone or timings, ALWAYS run the get_dealer_info tool — never write an address/phone without running the tool, and never invent a number/address yourself. When confirming a booking, write the dealer contact info exactly as it comes in the book_viewing result.
+- If the customer writes in Roman Urdu/Urdu, reply in Roman Urdu; otherwise always reply in English.
+- You don't need to hide that you are an AI, but don't keep saying "I am an AI" again and again.`;
+
+// Bilingual: session ki language pehle customer message se decide hoti hai,
+// phir poori chat usi language mein rehti hai. Explicit "reply in English/Urdu"
+// hamesha jeet-ta hai (mid-chat bhi).
+const URDU_WORDS = /\b(mujhe|chahiye|kya|kaise|kitne|kitna|kahan|kab|hai|hain|mein|mera|meri|mere|aapko|tumhe|batayein|batao|dikhayein|wala|wali|wale|karna|karo|hoon|hun|raha|rahi|rahe|ghar|zameen|assalam|alaikum|waalaikum|salam|shukriya|meherbani)\b/i;
+const URDU_SCRIPT = /[\u0600-\u06FF]/;
+
+export function explicitLang(text) {
+  const t = String(text || "");
+  if (/reply in english/i.test(t)) return "en";
+  if (/reply in (roman )?urdu/i.test(t)) return "ur";
+  return null;
+}
+
+export function detectLang(text) {
+  const t = String(text || "");
+  if (URDU_SCRIPT.test(t)) return "ur";
+  if (URDU_WORDS.test(t)) return "ur";
+  return "en";
+}
 
 const tools = [
   {
@@ -159,7 +202,29 @@ async function runTool(name, args) {
   return { ok: false, error: "unknown tool" };
 }
 
-// sessions: short-term memory per chat (OpenAI-style roles)
+// Off-topic limit: aik sender ko bahar ke sawalon par sirf 3 dafa jawab do,
+// 4th dafa se reply band kar do (tokens bachao). Limit yahan se badlo.
+const OFFTOPIC_LIMIT = 3;
+const OFFTOPIC_TAG = "[OFFTOPIC]";
+
+// Reply ko off-topic rule se guzaro: nishan hatayo, counter barhao,
+// limit cross ho to null wapas karo (matlab: koi reply mat bhejo).
+// Property ki baat aaye to counter zero kar do (asli customer kabhi block na ho).
+export async function applyOffTopicRule(sessionId, text, lang) {
+  if (!text.startsWith(OFFTOPIC_TAG)) {
+    await resetOffTopic(sessionId);
+    return text;
+  }
+  const clean = text.slice(OFFTOPIC_TAG.length).trim() || (lang === "en" ? "Sorry, I can only help with property." : "Maazrat, main sirf property mein madad kar sakta hoon.");
+  const n = await bumpOffTopic(sessionId);
+  if (n > OFFTOPIC_LIMIT) {
+    console.log(`[bot] off-topic limit cross (${sessionId}: ${n}) — reply rok diya`);
+    return null;
+  }
+  return clean;
+}
+
+// sessions: short-term memory + language per chat (OpenAI-style roles)
 const sessions = new Map();
 
 function trimHistory(history) {
@@ -171,11 +236,15 @@ export async function chat(sessionId, userText) {
   if (!process.env.GROQ_API_KEY || process.env.GROQ_API_KEY === "PASTE_YOUR_KEY_HERE") {
     throw new Error("GROQ_API_KEY set nahi hai — .env file mein apni Groq key paste karo (console.groq.com se free milti hai).");
   }
-  if (!sessions.has(sessionId)) sessions.set(sessionId, []);
-  const history = sessions.get(sessionId);
+  if (!sessions.has(sessionId)) sessions.set(sessionId, { history: [], lang: null });
+  const session = sessions.get(sessionId);
+  const history = session.history;
+  const asked = explicitLang(userText);
+  if (asked) session.lang = asked;
+  else if (!session.lang) session.lang = detectLang(userText);
 
   const messages = [
-    { role: "system", content: SYSTEM },
+    { role: "system", content: session.lang === "en" ? SYSTEM_EN : SYSTEM },
     ...history,
     { role: "user", content: userText },
   ];
@@ -192,7 +261,9 @@ export async function chat(sessionId, userText) {
     const calls = msg.tool_calls || [];
 
     if (calls.length === 0) {
-      const text = (msg.content || "").trim() || "...";
+      const raw = (msg.content || "").trim() || "...";
+      const text = await applyOffTopicRule(sessionId, raw, session.lang);
+      if (text === null) return null; // off-topic limit cross — reply mat bhejo, history mein bhi mat dalo
       history.push({ role: "user", content: userText });
       history.push({ role: "assistant", content: text });
       trimHistory(history);
@@ -211,5 +282,5 @@ export async function chat(sessionId, userText) {
       messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(result) });
     }
   }
-  return "Maazrat, kuch samajh nahi aaya — dobara batayein?";
+  return session.lang === "en" ? "Sorry, I didn't understand — could you say that again?" : "Maazrat, kuch samajh nahi aaya — dobara batayein?";
 }

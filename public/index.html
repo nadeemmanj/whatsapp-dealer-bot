@@ -43,7 +43,7 @@
     </div>
     <div class="demo-tag">DEMO</div>
   </div>
-  <div class="hint">Ye demo hai — asli WhatsApp se connected nahi. Neeche message likho aur bot ko test karo.</div>
+  <div class="hint" id="hint">Ye demo hai — asli WhatsApp se connected nahi. Neeche message likho aur bot ko test karo.</div>
   <div class="chat" id="chat"></div>
   <div class="inputbar">
     <input id="inp" type="text" placeholder="Message likho..." autocomplete="off">
@@ -94,8 +94,16 @@ async function send() {
 document.getElementById('send').onclick = send;
 inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
 
-// Pehla greeting
-addMsg('Assalam o Alaikum! Chaudhry Estate mein khush aamdeed. 🏠\nDHA / Bahria Lahore mein ghar ya plot chahiye? Apna budget aur area batayein, main behtareen options nikalta hun.', 'bot');
+// Pehla greeting — visitor ke browser ki language ke hisaab se
+// (Urdu browser → Urdu greeting, baaki sab → English greeting;
+// baat-cheet ki language phir bhi visitor ke pehle message se decide hoti hai)
+const _bl = (navigator.language || 'en').toLowerCase();
+document.getElementById('hint').textContent = _bl.startsWith('ur')
+  ? 'Ye demo hai — asli WhatsApp se connected nahi. Neeche message likho aur bot ko test karo.'
+  : 'This is a demo — not connected to real WhatsApp. Type a message below and test the bot.';
+addMsg(_bl.startsWith('ur')
+  ? 'Assalam o Alaikum! Chaudhry Estate mein khush aamdeed. 🏠\nDHA / Bahria Lahore mein ghar ya plot chahiye? Apna budget aur area batayein, main behtareen options nikalta hun.'
+  : 'Hello! Welcome to Chaudhry Estate. 🏠\nLooking for a house or plot in DHA / Bahria Lahore? Tell me your budget and area, and I will find the best options for you.', 'bot');
 </script>
 </body>
 </html>

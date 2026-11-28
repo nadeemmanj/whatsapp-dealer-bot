@@ -22,8 +22,11 @@ app.post("/api/chat", async (req, res) => {
     if (!message || !String(message).trim()) {
       return res.status(400).json({ error: "message khaali hai" });
     }
-    const reply = await chat(sessionId || "demo", String(message).trim());
-    res.json({ reply });
+    // Website widget bhi yahi endpoint use karta hai — sessionId wapas
+    // bhejo taake visitor ki chat history usi session se juri rahe.
+    const sid = (sessionId && String(sessionId).trim()) || "demo";
+    const reply = await chat(sid, String(message).trim());
+    res.json({ reply, sessionId: sid, stopped: reply === null });
   } catch (e) {
     res.status(500).json({ error: e.message || "bot error" });
   }
@@ -96,8 +99,12 @@ app.post("/webhook", async (req, res) => {
       console.log(`[webhook] ${from}: ${m.text.body}`);
       try { await markAsRead(m.id); } catch {}
       const reply = await chat(from, m.text.body.trim());
-      await sendWhatsAppText(from, reply);
-      console.log(`[webhook] reply bheja → ${from}`);
+      if (reply) {
+        await sendWhatsAppText(from, reply);
+        console.log(`[webhook] reply bheja → ${from}`);
+      } else {
+        console.log(`[webhook] reply roka (off-topic limit) → ${from}`);
+      }
     }
   } catch (e) {
     console.log("[webhook] error:", e.message);
